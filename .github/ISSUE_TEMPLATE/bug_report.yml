@@ -1,0 +1,20 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "What did you do, what did you expect, and what happened instead?" }
+    validations: { required: true }
+  - type: input
+    id: host
+    attributes: { label: Host computer, placeholder: "macOS 27.2, Apple M3" }
+    validations: { required: true }
+  - type: input
+    id: viewer
+    attributes: { label: Viewer computer, placeholder: "Windows 11, Intel i5" }
+  - type: textarea
+    id: details
+    attributes: { label: Connection details, description: "Click Details in the viewer toolbar and paste the line here." }
+  - type: markdown
+    attributes: { value: "**Security problems:** please don't file them here. See SECURITY.md." }

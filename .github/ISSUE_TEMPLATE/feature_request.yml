@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest something Nearhand should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: The problem, description: "What are you trying to do, and what gets in the way today?" }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: Your idea }
+  - type: textarea
+    id: others
+    attributes: { label: How do other tools handle it?, description: "AnyDesk, TeamViewer, RustDesk, Parsec…" }

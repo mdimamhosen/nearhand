@@ -1,0 +1,19 @@
+{
+  "name": "nearhand",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Open-source remote desktop. M0: speed test build.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "apps/desktop/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "build:input": "sh native/input/build.sh",
+    "test": "node --test \"packages/**/*.test.mjs\" \"apps/**/*.test.mjs\"",
+    "bench": "node bench/run.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "playwright-core": "1.66.1"
+  }
+}

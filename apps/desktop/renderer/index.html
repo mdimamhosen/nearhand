@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="dark light">
+  <title>Nearhand</title>
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="drag" aria-hidden="true"></div>
+
+  <!-- ============ HOME ============ -->
+  <main id="home" class="view" hidden>
+    <header class="brand">
+      <div class="logo" aria-hidden="true"><span></span><span></span></div>
+      <div>
+        <h1>Nearhand</h1>
+        <p class="muted">Remote desktop with no ads, no account and no tracking. Peer to peer and encrypted.</p>
+      </div>
+    </header>
+
+    <div class="cards">
+      <section class="card share" aria-labelledby="share-title">
+        <div class="card-head"><span class="badge">Give help</span><h2 id="share-title">Share this screen</h2></div>
+        <label>What to share
+          <select id="h-source">
+            <option value="screen">Whole screen</option>
+            <option value="window">Only the Nearhand window</option>
+            <option value="synthetic">Test pattern (try it without permissions)</option>
+          </select>
+        </label>
+        <fieldset class="perms">
+          <legend>When someone connects, offer to let them</legend>
+          <label class="check" id="p-control-row"><input type="checkbox" id="p-control"> Use my mouse and keyboard</label>
+          <label class="check"><input type="checkbox" id="p-clipboard" checked> Share the clipboard</label>
+          <label class="check"><input type="checkbox" id="p-files" checked> Send and receive files</label>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="h-lan"> Reachable from other devices on this network</label>
+        <label class="check"><input type="checkbox" id="h-inject"> Allow remote control on this computer</label>
+        <p id="h-inject-hint" class="muted small">You approve every connection, and you can take control back at any time.</p>
+        <button id="h-start" class="primary big">Start sharing</button>
+      </section>
+
+      <section class="card connect" aria-labelledby="connect-title">
+        <div class="card-head"><span class="badge alt">Get help</span><h2 id="connect-title">Connect to a screen</h2></div>
+        <label>Address <input id="v-url" value="http://127.0.0.1:47800" spellcheck="false" autocomplete="off" list="v-recent"></label>
+        <datalist id="v-recent"></datalist>
+        <label>Code <input id="v-room" class="code-input" inputmode="numeric" autocomplete="off" maxlength="11" placeholder="123 456 789" aria-describedby="v-room-hint"></label>
+        <p id="v-room-hint" class="muted small">Ask the other person for the 9-digit code on their screen. Each code works once.</p>
+        <button id="v-start" class="primary big">Connect</button>
+        <div id="recent-wrap" hidden>
+          <p class="label">Recent</p>
+          <ul id="recent-list" class="recent"></ul>
+        </div>
+      </section>
+    </div>
+
+    <p id="home-error" class="error" role="alert"></p>
+
+    <footer class="trust">
+      <span>🔒 Video and input are encrypted end to end (DTLS-SRTP)</span>
+      <span>↔ Direct between your devices; nothing passes through our servers</span>
+      <span>✋ Nothing happens until you press Allow</span>
+      <span>⌨ Open source (AGPL-3.0)</span>
+    </footer>
+  </main>
+
+  <!-- ============ HOST ============ -->
+  <main id="host" class="view" hidden>
+    <div id="pad" aria-hidden="true" hidden></div>
+    <div class="host-grid">
+      <section class="host-main">
+        <div id="h-waiting">
+          <p class="label">Your one-time code</p>
+          <div class="code-row"><p id="h-room" class="code" aria-live="polite"></p><button id="h-copy" class="ghost">Copy</button></div>
+          <p id="h-addr" class="muted small"></p>
+        </div>
+        <p id="h-status" class="status" role="status">Waiting for a viewer…</p>
+
+        <div id="h-ask" class="ask" hidden role="alertdialog" aria-labelledby="h-ask-title">
+          <h3 id="h-ask-title">Someone wants to connect</h3>
+          <p>They are asking to <strong id="h-ask-detail"></strong>.</p>
+          <p class="warn">⚠ Never allow someone who phoned, emailed or messaged you unexpectedly. Real support teams do not cold-call you.</p>
+          <div class="row"><button id="h-allow" class="primary">Allow</button><button id="h-deny">Deny</button></div>
+        </div>
+
+        <section id="h-session" class="session" hidden aria-label="Session">
+          <div class="session-head">
+            <span class="dot" aria-hidden="true"></span><span id="s-net">Connected</span>
+            <span class="muted">·</span><span id="s-time">0:00</span>
+          </div>
+          <p class="label">What the viewer may do (change at any time)</p>
+          <label class="switch"><input type="checkbox" id="s-control"><span></span> Use your mouse and keyboard</label>
+          <label class="switch"><input type="checkbox" id="s-clipboard"><span></span> Share the clipboard</label>
+          <label class="switch"><input type="checkbox" id="s-files"><span></span> Send and receive files</label>
+          <p id="s-reason" class="warn small"></p>
+        </section>
+
+        <div class="motion" aria-hidden="true"><span></span></div>
+        <button id="h-stop" class="ghost">Stop sharing</button>
+      </section>
+
+      <aside class="side" aria-label="Chat and files">
+        <div class="side-tabs"><span>Chat <b id="h-unread" class="unread"></b></span></div>
+        <ol id="h-chat-list" class="chat"></ol>
+        <form id="h-chat-form" class="chat-form"><input id="h-chat-input" placeholder="Message the viewer" maxlength="2000" autocomplete="off"><button>Send</button></form>
+        <div class="side-tabs"><span>Files</span></div>
+        <label id="h-drop" class="drop">Drop files here or <span class="link">choose</span><input type="file" id="h-file-pick" multiple hidden></label>
+        <ul id="h-file-list" class="files"></ul>
+      </aside>
+    </div>
+    <canvas id="h-canvas" width="1920" height="1080" hidden></canvas>
+    <div id="controlled" class="controlled" role="status" hidden>
+      <span class="pulse" aria-hidden="true"></span>
+      <span>Your screen is being <span id="controlled-ctl"></span></span>
+      <button id="h-end">End session</button>
+    </div>
+  </main>
+
+  <!-- ============ VIEWER ============ -->
+  <main id="viewer" class="view" hidden data-state="waiting">
+    <div id="stage" tabindex="0" aria-label="Remote screen. Click to control when allowed."><video id="video" autoplay playsinline muted></video></div>
+
+    <div class="waiting-card" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <p id="v-status">Connecting…</p>
+    </div>
+    <div class="ended-card">
+      <h2>Session ended</h2>
+      <p id="v-ended-reason" class="muted"></p>
+      <button id="v-again" class="primary">Back to start</button>
+    </div>
+
+    <nav class="toolbar" aria-label="Session tools">
+      <span id="v-quality" class="quality" data-q="unknown" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="v-perms" class="pill">View only</span>
+      <span id="v-time" class="muted mono">0:00</span>
+      <span class="sep"></span>
+      <button id="v-mode" title="Smooth: keeps motion fluid. Click for Sharp (best for text).">Smooth</button>
+      <button id="v-fit" title="Fit to window or show actual pixels">Fit</button>
+      <button id="v-clip" title="Send my clipboard text">Clipboard</button>
+      <button id="v-panel-btn" aria-pressed="false" title="Chat and files">Chat &amp; files <b id="v-unread" class="unread"></b></button>
+      <button id="v-stats-btn" title="Connection details">Details</button>
+      <button id="v-full" aria-pressed="false" title="Full screen (Ctrl/⌘ + Alt + F)">Full screen</button>
+      <button id="v-end" class="danger">End</button>
+      <div id="v-stats" class="stats mono"></div>
+    </nav>
+
+    <aside class="side drawer" aria-label="Chat and files">
+      <div class="side-tabs"><span>Chat</span></div>
+      <ol id="v-chat-list" class="chat"></ol>
+      <form id="v-chat-form" class="chat-form"><input id="v-chat-input" placeholder="Message the host" maxlength="2000" autocomplete="off"><button>Send</button></form>
+      <div class="side-tabs" id="v-panel-files"><span>Files</span></div>
+      <label id="v-drop" class="drop">Drop files here or <span class="link">choose</span><input type="file" id="v-file-pick" multiple hidden></label>
+      <ul id="v-file-list" class="files"></ul>
+    </aside>
+  </main>
+</body>
+</html>
