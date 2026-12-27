@@ -15,6 +15,8 @@ Peer to peer, encrypted, and measured: every speed claim below comes from a test
 
 <img src="docs/media/viewer.png" width="860" alt="Nearhand viewer showing a remote screen at 61 fps, 1920×1080, H.264, direct peer-to-peer connection">
 
+<a href="docs/media/nearhand-launch.mp4"><b>▶ Watch the 45-second launch video</b></a>
+
 </div>
 
 > [!IMPORTANT]
@@ -50,7 +52,7 @@ Run `npm run bench` and you get these numbers for your own machine. The latest r
 
 </details>
 
-One finding worth sharing: on macOS, Chromium picks the **OpenH264 software encoder** for H.264 Constrained Baseline, but **VideoToolbox hardware** for High profile. Preferring High profile cut encode time from 13 ms to 8 ms per frame and median latency from 95 ms to 51 ms. See [`rtc.js`](apps/desktop/renderer/rtc.js).
+One finding worth sharing: on macOS, Chromium picks the **OpenH264 software encoder** for H.264 Constrained Baseline, but **VideoToolbox hardware** for High profile. Preferring High profile moved encoding to the hardware encoder and cut encode time from about 13 ms to about 8 ms per 1080p frame. See [`rtc.js`](apps/desktop/renderer/rtc.js).
 
 ## Features
 
