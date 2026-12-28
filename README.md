@@ -10,12 +10,14 @@ Peer to peer, encrypted, and measured: every speed claim below comes from a test
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-5b8cff)](LICENSE)
 [![CI](https://github.com/mdimamhosen/nearhand/actions/workflows/ci.yml/badge.svg)](https://github.com/mdimamhosen/nearhand/actions/workflows/ci.yml)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-f2b84b)
+
+**[Website](https://mdimamhosen.github.io/nearhand/)** · **[How it works](docs/ARCHITECTURE.md)** · **[Contribute](CONTRIBUTING.md)**
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-7c5cff)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-3fb984)](CONTRIBUTING.md)
 
 <img src="docs/media/viewer.png" width="860" alt="Nearhand viewer showing a remote screen at 61 fps, 1920×1080, H.264, direct peer-to-peer connection">
 
-<a href="docs/media/nearhand-launch.mp4"><b>▶ Watch the 45-second launch video</b></a>
+<a href="docs/media/nearhand-features.mp4"><b>▶ Watch the 90-second film: every feature, explained</b></a>
 
 </div>
 
@@ -224,7 +226,7 @@ Found a security problem? Please follow [SECURITY.md](SECURITY.md) instead of op
 
 ## Contributing
 
-Contributions are very welcome, from typo fixes to whole platforms. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Good first areas:
+Contributions are very welcome, from typo fixes to whole platforms. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (setup, checks, and a worked example of adding a feature), then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (session flow, data channels, every message and IPC channel). Good first areas:
 
 - Run `npm run bench` on your hardware and share the JSON
 - Windows input helper (`SendInput`), Linux input helper (`uinput`)

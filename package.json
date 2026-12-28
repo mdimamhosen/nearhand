@@ -7,8 +7,8 @@
   "type": "module",
   "main": "apps/desktop/main.mjs",
   "scripts": {
-    "start": "electron .",
-    "build:input": "sh native/input/build.sh",
+    "start": "node init && electron .",
+    "build:input": "node init && sh native/input/build.sh",
     "test": "node --test \"packages/**/*.test.mjs\" \"apps/**/*.test.mjs\"",
     "bench": "node bench/run.mjs"
   },

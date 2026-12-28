@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nearhand: open-source remote desktop with no ads, no account and no tracking</title>
+<meta name="description" content="Nearhand is a free, open-source remote desktop built on WebRTC. One-time codes, Allow first, drawing and laser pointer, verified file transfer, recording the host always knows about. Alpha.">
+<meta property="og:title" content="Nearhand: open-source remote desktop">
+<meta property="og:description" content="No ads, no account, no tracking. Peer to peer and encrypted. Alpha, AGPL-3.0.">
+<meta property="og:image" content="media/video-cover.jpg">
+<meta name="theme-color" content="#07090f">
+<link rel="icon" href="media/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div id="stage"><canvas id="c" aria-hidden="true"></canvas></div>
+<div id="loader" role="status"><div class="lg"><span></span><span></span></div><p id="loadtxt">Loading the screens…</p></div>
+
+<nav>
+  <a class="brand" href="#top"><span class="mark" aria-hidden="true"><i></i><i></i></span>Nearhand</a>
+  <div class="navr"><a href="#features">Features</a><a href="#film">Film</a><a href="#start">Get started</a><a class="btn" href="https://github.com/mdimamhosen/nearhand">GitHub</a></div>
+</nav>
+
+<main id="top">
+  <section><div class="cap hero">
+    <p class="eyebrow">Open source · Alpha · AGPL-3.0</p>
+    <h1>Nearhand</h1>
+    <p class="lead">Remote desktop with no ads, no account and no tracking. Peer to peer and encrypted.</p>
+    <div class="row"><a class="btn" href="https://github.com/mdimamhosen/nearhand">Get it on GitHub</a><a class="btn ghost" href="#film">Watch the 90-second film</a></div>
+    <p class="hint" aria-hidden="true">Scroll</p>
+  </div></section>
+
+  <section><div class="cap right">
+    <p class="num">01</p><h2>A code that works once.</h2>
+    <p>The computer you want to share shows a 9-digit code. The moment someone uses it, it is replaced. Ten wrong tries from one address lock it out for a minute.</p>
+  </div></section>
+
+  <section><div class="cap right">
+    <p class="num">02</p><h2>Nothing happens until you press Allow.</h2>
+    <p>The prompt says what they ask for and where the request comes from, and warns you: real support teams do not cold-call.</p>
+  </div></section>
+
+  <section><div class="cap">
+    <p class="num">03</p><h2>Then it is direct.</h2>
+    <p>Video and input go straight between the two computers, encrypted with DTLS-SRTP. Measured with the built-in benchmark on one Mac, both ends on the same machine:</p>
+    <dl class="stats"><div><dt>~55 ms</dt><dd>median, input to screen</dd></div><div><dt>55–61 fps</dt><dd>at 1920 × 1080</dd></div><div><dt>H.264</dt><dd>hardware encoder</dd></div></dl>
+  </div></section>
+
+  <section><div class="cap left">
+    <p class="num">04</p><h2>Show them, don't tell them.</h2>
+    <p>Draw on their screen in five colours, or point with a laser. It works even when you only have permission to watch, and the lines fade by themselves.</p>
+  </div></section>
+
+  <section><div class="cap">
+    <p class="num">05</p><h2>The host stays in charge.</h2>
+    <p>Change any permission during the session, pause the screen, set a time limit, and read every step in the activity log. If the viewer records, the host is told.</p>
+    <div class="row"><a class="btn" href="#features">See every feature</a></div>
+  </div></section>
+</main>
+
+<div id="more">
+  <section id="features" class="block">
+    <h2>Everything it does today</h2>
+    <p class="sub">All of these work in the current build, and the benchmark checks them on every run.</p>
+    <div class="grid">
+      <article><h3>Connect safely</h3><ul><li>One-time 9-digit codes</li><li>Allow first, with a scam warning</li><li>Shows where a request comes from</li><li>Lockout after ten wrong codes</li><li>Recent addresses, never codes</li></ul></article>
+      <article><h3>See</h3><ul><li>Hardware H.264, up to 60 fps</li><li>Smooth or Sharp mode</li><li>Fit or 1:1 pixels, full screen</li><li>Live connection details</li><li>Choose which screen to share</li></ul></article>
+      <article><h3>Control <small>(Mac host for now)</small></h3><ul><li>Mouse, drag, scroll, keyboard</li><li>Ask for control from view-only</li><li>Special keys: ⌘Tab, Spotlight, lock</li><li>Keys released when a session ends</li><li>⌘⇧Esc takes control back</li></ul></article>
+      <article><h3>Show, don't tell</h3><ul><li>Draw in five colours</li><li>Laser pointer</li><li>Click-through overlay on the real screen</li><li>Lines fade on their own</li><li>Host can turn drawing off</li></ul></article>
+      <article><h3>Work together</h3><ul><li>Chat both ways</li><li>Files checked with SHA-256</li><li>Clipboard sync</li><li>Screenshots as PNG</li><li>Recording to MP4, host is told</li></ul></article>
+      <article><h3>Host in charge</h3><ul><li>Permissions change any time</li><li>Pause the screen</li><li>Time limit with a warning</li><li>Activity log</li><li>Session history, kept locally</li></ul></article>
+    </div>
+    <figure class="shots">
+      <img src="media/host-allow.png" alt="Allow prompt showing what the viewer asks for, where the request comes from, and a scam warning" loading="lazy">
+      <img src="media/viewer-draw.png" alt="Viewer drawing a circle and an arrow on the host's screen with the colour palette open" loading="lazy">
+      <img src="media/host-session.png" alt="Host session card with permission switches, recording notice, pause, time limit and activity log" loading="lazy">
+    </figure>
+  </section>
+
+  <section id="film" class="block">
+    <h2>The film</h2>
+    <p class="sub">90 seconds, every feature, all real screens from the app.</p>
+    <video controls preload="metadata" playsinline poster="media/video-cover.jpg" src="media/nearhand-features.mp4"></video>
+  </section>
+
+  <section id="start" class="block two">
+    <div>
+      <h2>Get started</h2>
+      <p class="sub">You need Node.js 22 or newer. On a Mac, the input helper needs the Xcode Command Line Tools.</p>
+<pre><code>git clone https://github.com/mdimamhosen/nearhand.git
+cd nearhand
+npm install
+npm run build:input   # macOS only
+npm start</code></pre>
+      <p>No permissions needed to try it: choose <b>Test pattern</b> as the source.</p>
+    </div>
+    <div>
+      <h2>Honest status</h2>
+      <ul class="status">
+        <li><b>Works:</b> one computer or a local network, everything listed above.</li>
+        <li><b>Not yet:</b> connections over the internet, control of Windows and Linux hosts, mobile apps, signed installers.</li>
+        <li><b>Security:</b> pairing is not authenticated end to end yet. Use it on networks you trust. Details in SECURITY.md.</li>
+      </ul>
+      <h2 class="mt">Build it with us</h2>
+      <p>About 2,700 lines of plain JavaScript and a little Swift. Good first tasks: a Windows input helper, a Linux input helper, internet signalling, translations.</p>
+      <div class="row"><a class="btn" href="https://github.com/mdimamhosen/nearhand/blob/main/CONTRIBUTING.md">How to contribute</a><a class="btn ghost" href="https://github.com/mdimamhosen/nearhand/issues">Open issues</a></div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Nearhand · AGPL-3.0 · by <a href="https://github.com/mdimamhosen">Md. Imam Hosen</a> and contributors</span>
+    <span>This page has no analytics and no cookies. three.js is loaded from jsDelivr.</span>
+  </footer>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script type="module" src="site.js"></script>
+</body>
+</html>

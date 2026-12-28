@@ -2,6 +2,7 @@
 // A few states are opened by script (a prompt, a menu) so that each can be photographed on its own.
 import { _electron as electron } from 'playwright-core';
 import electronPath from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,7 +11,19 @@ const out = (n) => path.join(root, 'docs', 'media', n);
 const launch = async (args) => { const app = await electron.launch({ executablePath: electronPath, args: [root, ...args] }); const page = await app.firstWindow(); await page.waitForLoadState('domcontentloaded'); return { app, page }; };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const saved = [];
-const shot = async (page, name) => { await page.screenshot({ path: out(`${name}.png`) }); saved.push(name); };
+// Where things are in each screenshot (0..1 of the page), for the video and for docs. Written to bench/results/.
+const rects = {};
+const SEL = {
+  'host-code': ['.code-row'], 'host-allow': ['#h-ask', '#h-ask-from', '#h-ask .warn', '#h-allow'],
+  'viewer-panel': ['.drawer', '#v-chat-list', '#v-file-list'], 'viewer-draw': ['#v-palette', '.toolbar'], 'viewer-menu': ['#v-menu'], 'viewer-help': ['.sheet-card'],
+  'viewer-recording': ['#v-rec', '.toolbar'], 'host-askctl': ['#h-askctl'], 'host-session': ['#h-session', '#s-rec', '.session-tools', '#s-log', '#h-session .switch'],
+  'viewer-paused': ['.paused-card p'], home: ['#hist-wrap', '#theme', '.cards'], viewer: ['#v-stats', '.toolbar'],
+};
+const shot = async (page, name) => {
+  await page.screenshot({ path: out(`${name}.png`) });
+  saved.push(name);
+  rects[name] = await page.evaluate((sels) => Object.fromEntries(sels.map((q) => { const e = document.querySelector(q); if (!e) return [q, null]; const r = e.getBoundingClientRect(); return [q, [r.left / innerWidth, r.top / innerHeight, r.right / innerWidth, r.bottom / innerHeight].map((v) => +v.toFixed(4))]; })), SEL[name] ?? []);
+};
 const wake = async (page) => { await page.mouse.move(150, 320); await page.mouse.move(170, 340, { steps: 3 }); await pause(350); };
 
 // ---------- home, with some history ----------
@@ -25,7 +38,8 @@ await home.page.evaluate(() => {
   ]));
 });
 await home.page.reload(); await home.page.waitForSelector('#home:not([hidden])');
-await pause(400);
+await home.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const b = w.getBounds(); w.setBounds({ ...b, height: 1000 }); });
+await pause(600);
 await shot(home.page, 'home');
 await home.app.close();
 
@@ -118,5 +132,7 @@ await viewer.page.mouse.move(300, 200);
 await pause(1200);
 await shot(viewer.page, 'viewer');
 await viewer.app.close(); await host.app.close();
+fs.mkdirSync(path.join(root, 'bench', 'results'), { recursive: true });
+fs.writeFileSync(path.join(root, 'bench', 'results', 'shot-rects.json'), JSON.stringify(rects, null, 1));
 console.log('saved', saved.map((n) => `docs/media/${n}.png`).join(' '));
 process.exit(0);
