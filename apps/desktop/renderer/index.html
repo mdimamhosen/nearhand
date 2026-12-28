@@ -18,6 +18,7 @@
         <h1>Nearhand</h1>
         <p class="muted">Remote desktop with no ads, no account and no tracking. Peer to peer and encrypted.</p>
       </div>
+      <button id="theme" class="ghost theme-btn" title="Switch between system, dark and light theme">Theme: System</button>
     </header>
 
     <div class="cards">
@@ -58,6 +59,11 @@
 
     <p id="home-error" class="error" role="alert"></p>
 
+    <section id="hist-wrap" class="card history" aria-labelledby="hist-title" hidden>
+      <div class="hist-head"><h2 id="hist-title">Recent sessions</h2><span class="muted small">Kept only on this computer</span><button id="hist-clear" class="link small">Clear</button></div>
+      <ul id="hist-list" class="hist"></ul>
+    </section>
+
     <footer class="trust">
       <span>🔒 Video and input are encrypted end to end (DTLS-SRTP)</span>
       <span>↔ Direct between your devices; nothing passes through our servers</span>
@@ -81,8 +87,15 @@
         <div id="h-ask" class="ask" hidden role="alertdialog" aria-labelledby="h-ask-title">
           <h3 id="h-ask-title">Someone wants to connect</h3>
           <p>They are asking to <strong id="h-ask-detail"></strong>.</p>
+          <p id="h-ask-from" class="muted small"></p>
           <p class="warn">⚠ Never allow someone who phoned, emailed or messaged you unexpectedly. Real support teams do not cold-call you.</p>
           <div class="row"><button id="h-allow" class="primary">Allow</button><button id="h-deny">Deny</button></div>
+        </div>
+
+        <div id="h-askctl" class="ask" hidden role="alertdialog" aria-labelledby="h-askctl-title">
+          <h3 id="h-askctl-title">The viewer asks to use your mouse and keyboard</h3>
+          <p class="muted small">You can take control back at any time with the shortcut or the End button.</p>
+          <div class="row"><button id="h-askctl-yes" class="primary">Allow control</button><button id="h-askctl-no">Not now</button></div>
         </div>
 
         <section id="h-session" class="session" hidden aria-label="Session">
@@ -94,7 +107,19 @@
           <label class="switch"><input type="checkbox" id="s-control"><span></span> Use your mouse and keyboard</label>
           <label class="switch"><input type="checkbox" id="s-clipboard"><span></span> Share the clipboard</label>
           <label class="switch"><input type="checkbox" id="s-files"><span></span> Send and receive files</label>
+          <label class="switch"><input type="checkbox" id="s-draw" checked><span></span> Draw and point on your screen</label>
           <p id="s-reason" class="warn small"></p>
+          <p id="s-rec" class="rec-note" hidden><span class="rec-dot" aria-hidden="true"></span> The viewer is recording this session</p>
+          <div class="session-tools">
+            <button id="s-pause" aria-pressed="false" title="Hide your screen for a moment without ending the session">Pause screen</button>
+            <label class="inline">End after
+              <select id="s-limit"><option value="0">no time limit</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select>
+            </label>
+            <span id="s-limit-left" class="muted small mono"></span>
+            <label class="inline" id="s-display-row" hidden>Share <select id="s-display"></select></label>
+          </div>
+          <p class="label">Activity</p>
+          <ol id="s-log" class="activity" aria-live="polite"></ol>
         </section>
 
         <div class="motion" aria-hidden="true"><span></span></div>
@@ -120,7 +145,8 @@
 
   <!-- ============ VIEWER ============ -->
   <main id="viewer" class="view" hidden data-state="waiting">
-    <div id="stage" tabindex="0" aria-label="Remote screen. Click to control when allowed."><video id="video" autoplay playsinline muted></video></div>
+    <div id="stage" tabindex="0" aria-label="Remote screen. Click to control when allowed."><video id="video" autoplay playsinline muted></video><canvas id="v-ink" aria-hidden="true"></canvas></div>
+    <div class="paused-card" aria-live="polite"><p><b>Paused</b> The host paused their screen for a moment.</p></div>
 
     <div class="waiting-card" aria-live="polite">
       <div class="spinner" aria-hidden="true"></div>
@@ -134,18 +160,60 @@
 
     <nav class="toolbar" aria-label="Session tools">
       <span id="v-quality" class="quality" data-q="unknown" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span id="v-perms" class="pill">View only</span>
+      <button id="v-perms" class="pill" title="Ask the host to let you use their mouse and keyboard">View only · Ask for control</button>
       <span id="v-time" class="muted mono">0:00</span>
       <span class="sep"></span>
       <button id="v-mode" title="Smooth: keeps motion fluid. Click for Sharp (best for text).">Smooth</button>
-      <button id="v-fit" title="Fit to window or show actual pixels">Fit</button>
-      <button id="v-clip" title="Send my clipboard text">Clipboard</button>
-      <button id="v-panel-btn" aria-pressed="false" title="Chat and files">Chat &amp; files <b id="v-unread" class="unread"></b></button>
-      <button id="v-stats-btn" title="Connection details">Details</button>
+      <button id="v-draw" aria-pressed="false" title="Draw on their screen (Ctrl/⌘ + Alt + D)">Draw</button>
+      <button id="v-laser" aria-pressed="false" title="Laser pointer on their screen (Ctrl/⌘ + Alt + L)">Laser</button>
+      <button id="v-panel-btn" aria-pressed="false" title="Chat and files (Ctrl/⌘ + Alt + C)">Chat &amp; files <b id="v-unread" class="unread"></b></button>
+      <button id="v-rec" aria-pressed="false" title="Record this session to a video file (Ctrl/⌘ + Alt + R)">Record</button>
+      <button id="v-more" aria-expanded="false" aria-haspopup="menu" title="More tools">More ▾</button>
       <button id="v-full" aria-pressed="false" title="Full screen (Ctrl/⌘ + Alt + F)">Full screen</button>
       <button id="v-end" class="danger">End</button>
       <div id="v-stats" class="stats mono"></div>
+      <div id="v-palette" class="palette" hidden aria-label="Pen colour">
+        <button data-color="#ff4d5e" aria-label="Red" aria-pressed="true"></button>
+        <button data-color="#ffb547" aria-label="Yellow"></button>
+        <button data-color="#3fb984" aria-label="Green"></button>
+        <button data-color="#5b8cff" aria-label="Blue"></button>
+        <button data-color="#ffffff" aria-label="White"></button>
+        <button id="v-ink-clear" class="text" title="Remove all drawings">Clear</button>
+      </div>
+      <div id="v-menu" class="menu" role="menu" hidden>
+        <button id="v-fit" role="menuitem">Show actual pixels (1:1)</button>
+        <button id="v-clip" role="menuitem">Send my clipboard text</button>
+        <button id="v-shot" role="menuitem">Save a screenshot <kbd>⌥S</kbd></button>
+        <button id="v-stats-btn" role="menuitem">Connection details</button>
+        <p class="menu-label">Send keys (needs control)</p>
+        <button class="combo" data-combo="app-switcher" role="menuitem">⌘ Tab · switch app</button>
+        <button class="combo" data-combo="spotlight" role="menuitem">⌘ Space · Spotlight search</button>
+        <button class="combo" data-combo="mission-control" role="menuitem">⌃ ↑ · Mission Control</button>
+        <button class="combo" data-combo="escape" role="menuitem">Esc</button>
+        <button class="combo" data-combo="lock-screen" role="menuitem">⌃ ⌘ Q · Lock their screen</button>
+        <p class="menu-label">Help</p>
+        <button id="v-help-btn" role="menuitem">Keyboard shortcuts <kbd>⌥/</kbd></button>
+      </div>
     </nav>
+
+    <div id="help" class="sheet" role="dialog" aria-labelledby="help-title" hidden>
+      <div class="sheet-card">
+        <h2 id="help-title">Keyboard shortcuts</h2>
+        <p class="muted small">Hold Ctrl (⌘ on a Mac) and Alt together with the key. Everything else you type goes to the other computer.</p>
+        <dl class="keys">
+          <dt>F</dt><dd>Full screen</dd>
+          <dt>D</dt><dd>Draw on their screen</dd>
+          <dt>L</dt><dd>Laser pointer</dd>
+          <dt>C</dt><dd>Chat and files</dd>
+          <dt>R</dt><dd>Start or stop recording</dd>
+          <dt>S</dt><dd>Save a screenshot</dd>
+          <dt>/</dt><dd>This list</dd>
+          <dt>Esc</dt><dd>Leave drawing or laser mode</dd>
+        </dl>
+        <p class="muted small">On the shared computer, <b>⌘ ⇧ Esc</b> (Ctrl ⇧ Esc) takes control back at once.</p>
+        <button id="help-close" class="primary">Done</button>
+      </div>
+    </div>
 
     <aside class="side drawer" aria-label="Chat and files">
       <div class="side-tabs"><span>Chat</span></div>
@@ -156,5 +224,7 @@
       <ul id="v-file-list" class="files"></ul>
     </aside>
   </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span><button id="toast-action" class="link" hidden></button></div>
 </body>
 </html>

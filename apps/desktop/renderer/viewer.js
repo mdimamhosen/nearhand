@@ -1,9 +1,12 @@
 // The controlling side: show the remote screen, send input, chat, files, measure.
 import { encodeButton, encodeKey, encodeMove, encodeProbe, encodeWheel, mapToVideo, modsOf } from '/protocol/index.mjs';
-import { $, show, text, sleep, clock } from './ui.js';
+import { COMBOS, INK_COLORS } from '/protocol/annotate.mjs';
+import { $, show, text, sleep, clock, toast } from './ui.js';
 import { RTC_CONFIG, preferH264, inboundStats } from './rtc.js';
 import { createTools } from './tools.js';
 import { remember } from './recent.js';
+import { createInk } from './ink.js';
+import { record } from './history.js';
 
 export async function startViewer(api, cfg, opts) {
   const t0 = performance.now();
@@ -15,7 +18,11 @@ export async function startViewer(api, cfg, opts) {
   const pending = [];
   const held = new Set();
   let move = null, input = null, ctl = null, pad = null, hostStats = null, firstFrameAt = null, statsTimer = 0, clockTimer = 0, ended = false;
-  let perms = { control: false, clipboard: false, files: false }, mode = 'smooth', fit = 'contain', hideTimer = 0;
+  let perms = { control: false, clipboard: false, files: false, draw: true }, mode = 'smooth', fit = 'contain', hideTimer = 0;
+  let tool = null, color = INK_COLORS[0], stroke = null, strokeId = 0, lastFlush = 0, lastLaser = 0, inkRunning = false, controlEver = false, askedAt = 0;
+  let recorder = null, recId = 0, recChain = Promise.resolve(), recStartedAt = 0, recTimer = 0;
+  const inkLocal = createInk();
+  const peer = (() => { try { const h = new URL(opts.url).hostname; return h === '127.0.0.1' || h === 'localhost' ? 'this computer' : h; } catch { return 'a screen'; } })();
   const status = (s) => text('v-status', s);
   const tools = createTools({ api, prefix: 'v', me: 'You', them: 'Host', onChange: ({ unread }) => { text('v-unread', unread ? String(unread) : ''); } });
 
@@ -73,12 +80,22 @@ export async function startViewer(api, cfg, opts) {
     if (m.pad) pad = m.pad;
     if (m.stats) hostStats = m.stats;
     if (m.perms) {
-      perms = { control: !!m.perms.control, clipboard: !!m.perms.clipboard, files: !!m.perms.files };
-      text('v-perms', perms.control ? 'You have control' : 'View only');
+      const had = perms.control;
+      perms = { control: !!m.perms.control, clipboard: !!m.perms.clipboard, files: !!m.perms.files, draw: m.perms.draw !== false };
+      text('v-perms', perms.control ? 'You have control' : 'View only · Ask for control');
       shell.dataset.control = perms.control ? 'yes' : 'no';
       $('v-clip').disabled = !perms.clipboard;
       $('v-panel-files').classList.toggle('disabled', !perms.files);
+      $('v-draw').disabled = $('v-laser').disabled = !perms.draw;
+      for (const b of document.querySelectorAll('#v-menu .combo')) b.disabled = !perms.control;
+      if (!perms.draw && tool) { setTool(null); toast('The host turned off drawing on their screen.'); }
+      if (perms.control && !had && firstFrameAt) toast('You have control now. Click the picture to start.');
+      if (!perms.control && had) toast('The host took control back. You can still see the screen.');
+      controlEver ||= perms.control;
     }
+    if (typeof m.paused === 'boolean') { shell.dataset.paused = m.paused ? 'yes' : 'no'; }
+    if (m.askAnswer === 'no') toast('The host said not now.');
+    if (m.askAnswer === 'unavailable') toast('Remote control is not turned on for that computer.');
   }
 
   // ---------- input ----------
@@ -86,14 +103,16 @@ export async function startViewer(api, cfg, opts) {
   const at = (e, clamp = false) => mapToVideo(e.clientX, e.clientY, video.getBoundingClientRect(), video.videoWidth, video.videoHeight, clamp);
   stage.addEventListener('pointermove', (e) => {
     poke();
+    if (tool) return inkMove(e);
     if (move?.readyState !== 'open' || !perms.control) return;
     for (const ev of e.getCoalescedEvents?.() ?? [e]) { const p = at(ev); if (p) move.send(encodeMove(p.x, p.y)); }
   });
   stage.addEventListener('pointerdown', (e) => {
     stage.focus(); stage.setPointerCapture(e.pointerId); e.preventDefault();
+    if (tool) return inkDown(e);
     const p = at(e); if (p) sendReliable(encodeButton(e.button, true, p.x, p.y));
   });
-  stage.addEventListener('pointerup', (e) => { const p = at(e, true); if (p) sendReliable(encodeButton(e.button, false, p.x, p.y)); });
+  stage.addEventListener('pointerup', (e) => { if (tool) return inkUp(); const p = at(e, true); if (p) sendReliable(encodeButton(e.button, false, p.x, p.y)); });
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
   stage.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -101,7 +120,8 @@ export async function startViewer(api, cfg, opts) {
     sendReliable(encodeWheel(e.deltaX * k, e.deltaY * k));
   }, { passive: false });
   const key = (down) => (e) => {
-    if (down && (e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyF') { e.preventDefault(); toggleFullscreen(); return; }
+    if (down && (e.metaKey || e.ctrlKey) && e.altKey && SHORTCUTS[e.code]) { e.preventDefault(); SHORTCUTS[e.code](); return; }
+    if (tool && e.code === 'Escape') { e.preventDefault(); if (down) setTool(null); return; }
     const b = encodeKey(e.code, down, modsOf(e));
     if (!b) return;
     e.preventDefault();
@@ -126,15 +146,145 @@ export async function startViewer(api, cfg, opts) {
   $('v-fit').onclick = () => {
     fit = fit === 'contain' ? 'actual' : 'contain';
     stage.classList.toggle('actual', fit === 'actual');
-    $('v-fit').textContent = fit === 'contain' ? 'Fit' : '1:1';
+    $('v-fit').textContent = fit === 'contain' ? 'Show actual pixels (1:1)' : 'Fit to window';
+    closeMenu();
   };
   $('v-clip').onclick = async () => {
     const t = await api.clipRead();
     if (t && ctl?.readyState === 'open') { ctl.send(JSON.stringify({ clip: t })); flashButton('v-clip', 'Sent'); }
   };
-  $('v-stats-btn').onclick = () => $('v-stats').classList.toggle('open');
+  $('v-stats-btn').onclick = () => { $('v-stats').classList.toggle('open'); closeMenu(); };
   $('v-panel-btn').onclick = () => { const open = shell.classList.toggle('panel-open'); $('v-panel-btn').setAttribute('aria-pressed', String(open)); if (open) tools.readUnread(); };
   $('v-end').onclick = () => end('You ended the session.');
+
+  // ---------- more menu, keys, help ----------
+  const closeMenu = () => { $('v-menu').hidden = true; $('v-more').setAttribute('aria-expanded', 'false'); };
+  $('v-more').onclick = (e) => { e.stopPropagation(); const open = $('v-menu').hidden; $('v-menu').hidden = !open; $('v-more').setAttribute('aria-expanded', String(open)); };
+  document.addEventListener('pointerdown', (e) => { if (!$('v-menu').hidden && !e.target.closest('#v-menu') && e.target !== $('v-more')) closeMenu(); });
+  for (const b of document.querySelectorAll('#v-menu .combo')) b.onclick = () => { sendCombo(b.dataset.combo); closeMenu(); stage.focus(); };
+  function sendCombo(name) {
+    if (!perms.control) { toast('Ask for control first to send keys.'); return; }
+    const [mods, key] = COMBOS[name];
+    const bits = { ShiftLeft: 1, ControlLeft: 2, AltLeft: 4, MetaLeft: 8 };
+    let m = 0;
+    for (const k of mods) { m |= bits[k]; sendReliable(encodeKey(k, true, m)); }
+    sendReliable(encodeKey(key, true, m));
+    sendReliable(encodeKey(key, false, m));
+    for (const k of [...mods].reverse()) { m &= ~bits[k]; sendReliable(encodeKey(k, false, m)); }
+  }
+  const openHelp = () => { closeMenu(); $('help').hidden = false; $('help-close').focus(); };
+  $('v-help-btn').onclick = openHelp;
+  $('help-close').onclick = () => { $('help').hidden = true; stage.focus(); };
+  $('help').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('help').hidden = true; stage.focus(); } });
+
+  // ---------- ask for control ----------
+  $('v-perms').onclick = () => {
+    if (perms.control || ctl?.readyState !== 'open') return;
+    if (Date.now() - askedAt < 8000) { toast('Already asked. Waiting for the host…'); return; }
+    askedAt = Date.now();
+    ctl.send(JSON.stringify({ ask: 'control' }));
+    toast('Asked the host for control. They will see a prompt.');
+  };
+
+  // ---------- draw and laser pointer ----------
+  const inkCanvas = $('v-ink'), ig = inkCanvas.getContext('2d');
+  const sendInk = (m) => { if (ctl?.readyState === 'open' && perms.draw) ctl.send(JSON.stringify({ ink: m })); if (fit === 'contain') { inkLocal.add(m); kickInk(); } };
+  function setTool(next) {
+    tool = tool === next ? null : next;
+    shell.dataset.tool = tool ?? '';
+    $('v-draw').setAttribute('aria-pressed', String(tool === 'draw'));
+    $('v-laser').setAttribute('aria-pressed', String(tool === 'laser'));
+    $('v-palette').hidden = tool !== 'draw';
+    if (tool) { closeMenu(); stage.focus(); toast(tool === 'draw' ? 'Drawing: they see your lines for a few seconds. Esc to stop.' : 'Laser pointer: move over the picture. Esc to stop.'); }
+  }
+  $('v-draw').onclick = () => setTool('draw');
+  $('v-laser').onclick = () => setTool('laser');
+  for (const b of document.querySelectorAll('#v-palette [data-color]')) b.onclick = () => {
+    color = b.dataset.color;
+    for (const o of document.querySelectorAll('#v-palette [data-color]')) o.setAttribute('aria-pressed', String(o === b));
+    stage.focus();
+  };
+  $('v-ink-clear').onclick = () => { sendInk({ kind: 'clear' }); stage.focus(); };
+  const pointsOf = (e) => (e.getCoalescedEvents?.() ?? [e]).map((ev) => at(ev)).filter(Boolean).map((p) => [p.x, p.y]);
+  function flushStroke() {
+    if (!stroke || !stroke.buf.length) return;
+    while (stroke.buf.length) sendInk({ kind: 'pen', id: stroke.id, color, pts: stroke.buf.splice(0, 60) });
+    lastFlush = performance.now();
+  }
+  function inkDown(e) {
+    if (tool === 'draw' && e.button === 0) { stroke = { id: ++strokeId, buf: pointsOf(e) }; flushStroke(); }
+    if (tool === 'laser') inkMove(e);
+  }
+  function inkMove(e) {
+    const pts = pointsOf(e);
+    if (!pts.length) return;
+    const now = performance.now();
+    if (tool === 'laser' && now - lastLaser > 30) { lastLaser = now; sendInk({ kind: 'pointer', pts: [pts[pts.length - 1]] }); }
+    if (tool === 'draw' && stroke) { stroke.buf.push(...pts); if (stroke.buf.length >= 24 || now - lastFlush > 40) flushStroke(); }
+  }
+  function inkUp() { flushStroke(); stroke = null; }
+  function contentRect() {
+    const vb = video.getBoundingClientRect(), sb = stage.getBoundingClientRect();
+    const vw = video.videoWidth || 16, vh = video.videoHeight || 9, k = Math.min(vb.width / vw, vb.height / vh);
+    const w = vw * k, h = vh * k;
+    return { x: vb.left - sb.left + (vb.width - w) / 2, y: vb.top - sb.top + (vb.height - h) / 2, w, h };
+  }
+  function kickInk() { if (!inkRunning) { inkRunning = true; requestAnimationFrame(inkFrame); } }
+  function inkFrame() {
+    const d = devicePixelRatio || 1, sb = stage.getBoundingClientRect();
+    if (inkCanvas.width !== Math.round(sb.width * d) || inkCanvas.height !== Math.round(sb.height * d)) { inkCanvas.width = Math.round(sb.width * d); inkCanvas.height = Math.round(sb.height * d); }
+    ig.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+    const r = contentRect();
+    inkLocal.draw(ig, r.x * d, r.y * d, r.w * d, r.h * d);
+    if (inkLocal.busy()) requestAnimationFrame(inkFrame); else { ig.clearRect(0, 0, inkCanvas.width, inkCanvas.height); inkRunning = false; }
+  }
+
+  // ---------- screenshot ----------
+  async function screenshot() {
+    closeMenu();
+    if (!video.videoWidth) return null;
+    const c = new OffscreenCanvas(video.videoWidth, video.videoHeight);
+    c.getContext('2d').drawImage(video, 0, 0);
+    const blob = await c.convertToBlob({ type: 'image/png' });
+    const res = await api.shotSave(new Uint8Array(await blob.arrayBuffer()));
+    toast(`Screenshot saved: ${res.name}`, { label: 'Show', run: () => api.savedShow(res.id) });
+    return res;
+  }
+  $('v-shot').onclick = () => screenshot().catch((e) => toast(String(e.message ?? e)));
+
+  // ---------- recording (the host is always told) ----------
+  async function startRecording() {
+    if (recorder || !video.srcObject) return;
+    const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+    recId = await api.recStart(type?.startsWith('video/mp4') ? 'mp4' : 'webm');
+    recorder = new MediaRecorder(video.srcObject, { mimeType: type, videoBitsPerSecond: 8_000_000 });
+    recorder.ondataavailable = (e) => { if (e.data.size) { const id = recId; recChain = recChain.then(async () => api.recChunk(id, new Uint8Array(await e.data.arrayBuffer()))); } };
+    recorder.start(1000);
+    recStartedAt = performance.now();
+    if (ctl?.readyState === 'open') ctl.send(JSON.stringify({ rec: true }));
+    $('v-rec').setAttribute('aria-pressed', 'true');
+    const tick = () => { $('v-rec').textContent = `● ${clock(performance.now() - recStartedAt)} Stop`; };
+    tick(); recTimer = setInterval(tick, 1000);
+    toast('Recording. The host can see that you are recording.');
+  }
+  async function stopRecording() {
+    if (!recorder) return null;
+    const r = recorder; recorder = null;
+    clearInterval(recTimer);
+    await new Promise((res) => { r.onstop = res; r.stop(); });
+    await recChain;
+    const out = await api.recEnd(recId);
+    if (ctl?.readyState === 'open') ctl.send(JSON.stringify({ rec: false }));
+    $('v-rec').setAttribute('aria-pressed', 'false'); $('v-rec').textContent = 'Record';
+    if (out) toast(`Recording saved: ${out.name}`, { label: 'Show', run: () => api.savedShow(out.id) });
+    return out;
+  }
+  $('v-rec').onclick = () => (recorder ? stopRecording() : startRecording()).catch((e) => toast(String(e.message ?? e)));
+
+  const SHORTCUTS = {
+    KeyF: () => toggleFullscreen(), KeyD: () => perms.draw && setTool('draw'), KeyL: () => perms.draw && setTool('laser'),
+    KeyC: () => $('v-panel-btn').click(), KeyR: () => $('v-rec').click(), KeyS: () => $('v-shot').click(), Slash: openHelp,
+  };
   $('v-again').onclick = () => location.reload();
   const flashButton = (id, label) => { const b = $(id), old = b.textContent; b.textContent = label; setTimeout(() => { b.textContent = old; }, 1200); };
 
@@ -157,6 +307,9 @@ export async function startViewer(api, cfg, opts) {
     if (ended) return;
     ended = true;
     clearInterval(statsTimer); clearInterval(clockTimer);
+    await stopRecording().catch(() => {});
+    if (firstFrameAt) record({ role: 'viewer', peer, ms: performance.now() - firstFrameAt, control: controlEver, ...tools.counts(), reason: reason ?? 'Ended' });
+    setTool(null);
     for (const c of held) sendReliable(encodeKey(c, false, 0));
     held.clear();
     await api.signal({ t: 'bye' }).catch(() => {});
@@ -216,6 +369,11 @@ export async function startViewer(api, cfg, opts) {
     },
     async framesDuring(seconds) { return countFrames(seconds); },
     iceState: () => pc.iceConnectionState,
+    paused: () => shell.dataset.paused === 'yes',
+    askControl: () => ctl?.readyState === 'open' && ctl.send(JSON.stringify({ ask: 'control' })),
+    drawTest() { setTool('draw'); stroke = { id: ++strokeId, buf: [[0.3, 0.4], [0.4, 0.45], [0.5, 0.42], [0.6, 0.5]] }; flushStroke(); stroke = null; sendInk({ kind: 'pointer', pts: [[0.7, 0.6]] }); setTool(null); },
+    screenshot: () => screenshot(),
+    async recordFor(ms) { await startRecording(); await sleep(ms); return stopRecording(); },
     async run({ probes = 200, fpsSeconds = 10, warmup = 5 } = {}) {
       const deadline = performance.now() + 20_000;
       while ((!firstFrameAt || !pad || input?.readyState !== 'open') && performance.now() < deadline) await sleep(50);

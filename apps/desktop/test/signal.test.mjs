@@ -17,7 +17,7 @@ test('relays messages between host and viewer and reports joins and leaves', asy
     const host = await peer(s.port, 'host');
     const joined = nextMessage(host.got);
     const viewer = await peer(s.port, 'viewer');
-    assert.deepEqual(await joined, { sys: 'joined', role: 'viewer' });
+    assert.deepEqual(await joined, { sys: 'joined', role: 'viewer', from: '127.0.0.1' });
     const offer = nextMessage(viewer.got);
     assert.equal(await host.c.send({ t: 'offer', sdp: 'x' }), true);
     assert.deepEqual(await offer, { t: 'offer', sdp: 'x' });

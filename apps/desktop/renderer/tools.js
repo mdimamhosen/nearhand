@@ -7,7 +7,7 @@ const MAX_CHAT = 2000;
 const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(0)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-export function createTools({ api, prefix, me, them, onChange = () => {} }) {
+export function createTools({ api, prefix, me, them, onChange = () => {}, onEvent = () => {} }) {
   let ctl = null, files = null;
   const outgoing = new Map(); // id -> { file, row, resolve }
   const incoming = new Map(); // remote id -> { local, row, got, size }
@@ -109,6 +109,7 @@ export function createTools({ api, prefix, me, them, onChange = () => {} }) {
           f.row.li.append(show);
           f.row.li.classList.add('ok');
           log.push({ file: res.name, ok: true, sha256: res.sha256 });
+          onEvent(`File received and verified: ${res.name}`);
         } else { f.row.set(0, res.reason); f.row.li.classList.add('failed'); log.push({ file: f.local, ok: false }); }
       } else if (m.op === 'accepted' || m.op === 'rejected') {
         outgoing.get(m.id)?.resolve({ ok: m.op === 'accepted', reason: String(m.reason ?? 'refused') });
@@ -118,6 +119,7 @@ export function createTools({ api, prefix, me, them, onChange = () => {} }) {
         o.row.set(m.ok ? o.file.size : 0, m.ok ? 'Delivered and verified (SHA-256)' : `Failed: ${m.reason ?? 'unknown error'}`);
         o.row.li.classList.add(m.ok ? 'ok' : 'failed');
         log.push({ sent: o.file.name, ok: !!m.ok });
+        onEvent(m.ok ? `File delivered and verified: ${o.file.name}` : `File failed: ${o.file.name}`);
       }
       return;
     }
@@ -140,6 +142,7 @@ export function createTools({ api, prefix, me, them, onChange = () => {} }) {
 
   // ---------- clipboard ----------
   api.onClip((text) => { if (state.clipboard && ctl?.readyState === 'open') ctl.send(JSON.stringify({ clip: text })); });
+  const counts = () => ({ sent: log.filter((x) => x.sent && x.ok).length, received: log.filter((x) => x.file && x.ok).length });
 
   return {
     attach(channels) {
@@ -156,6 +159,7 @@ export function createTools({ api, prefix, me, them, onChange = () => {} }) {
     sendFile,
     readUnread() { unread = 0; onChange({ unread }); },
     log: () => log.slice(),
+    counts,
     reset() { outgoing.clear(); incoming.clear(); ctl = null; files = null; },
   };
 }

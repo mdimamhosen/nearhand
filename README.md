@@ -40,6 +40,7 @@ Run `npm run bench` and you get these numbers for your own machine. The latest r
 | Time to first frame | **0.8–1.5 s** (one run took 3.6 s) | ≤ 2 s |
 | Encoder | **Hardware (VideoToolbox)**, 8–11 ms per 1080p frame | hardware |
 | File transfer, 6 MB, SHA-256 verified | **1–6 MB/s** (IPC-bound; faster path planned) | — |
+| Drawing, pause, request for control, screenshot, 3 s recording (with host notice) | **all pass** in the same run |
 | Video after a forced network-path change (ICE restart) | **keeps playing, 47–58 fps** | no drop |
 
 <details>
@@ -59,58 +60,68 @@ One finding worth sharing: on macOS, Chromium picks the **OpenH264 software enco
 <table>
 <tr><td width="50%" valign="top">
 
-**Connect**
+**Connect safely**
 - One-time 9-digit codes: a code stops working as soon as someone uses it
 - Nothing happens until the host presses **Allow**, with a warning about scam calls
+- The Allow prompt shows **where the request comes from** (this computer or a network address)
+- Ten wrong codes from one address lock it out for a minute
 - Recent addresses remembered locally (codes never stored)
-- Works on one computer or across your local network
 
 **See**
 - Hardware H.264 at up to 60 fps
-- **Smooth** mode (motion, caps width at 1920 px) and **Sharp** mode (full resolution for text)
+- **Smooth** mode (motion) and **Sharp** mode (full resolution for text)
 - Fit to window or 1:1 pixels, full screen
 - Live details: fps, resolution, codec, direct or relayed path, round trip, buffer
-
-</td><td width="50%" valign="top">
+- Choose which screen to share when the host has several
 
 **Control** (macOS host for now)
 - Mouse, drag, right and middle click, double and triple click, scroll, keyboard with modifiers
-- Mouse movement on an unordered channel, clicks and keys on a reliable one
+- **Ask for control** from a view-only session; the host gets a prompt
+- **Special keys menu**: ⌘Tab, ⌘Space, Mission Control, Esc, lock screen
 - Held keys and buttons are always released when a session ends
 - Global shortcut <kbd>⌘</kbd><kbd>⇧</kbd><kbd>Esc</kbd> takes control back at once
+
+</td><td width="50%" valign="top">
+
+**Show, don't tell**
+- **Draw on their screen** in five colours. Lines fade after a few seconds
+- **Laser pointer** to show where to click, even in view-only sessions
+- Works on the real screen through a click-through overlay, so the host keeps using their computer
 
 **Work together**
 - Chat both ways
 - File transfer both ways, drag and drop, progress and speed, **SHA-256 verified**
 - Clipboard text sync
-- Session timer and connection-quality indicator
+- **Screenshots** of the remote screen saved as PNG
+- **Record the session** to an MP4 file. The host is always told, in the app and in the activity log
 
-</td></tr>
-<tr><td valign="top">
+**The host stays in charge**
+- Change any permission during the session: control, clipboard, files, drawing
+- **Pause the screen** without ending the session; the viewer sees a pause notice
+- **Time limit**: end the session by itself after 15, 30 or 60 minutes, with a warning a minute before
+- **Activity log**: who connected, what was allowed, files, recording, drawing
+- **Session history** on the start screen, kept only on this computer
 
-**Stay connected**
-- Survives network-path changes with automatic ICE restart
-- Signalling reconnects with back-off; video keeps playing while it does
-- A dropped viewer can resume for 60 s with a private token
-
-</td><td valign="top">
-
-**Respect the user**
-- No ads, no account, no telemetry, no analytics
-- Light and dark themes, keyboard navigation, reduced-motion support
-- The host can change permissions during a session
+**Stay connected, respect the user**
+- Survives network-path changes with automatic ICE restart; signalling resumes on its own
+- Keyboard shortcuts for every tool, with a built-in list (<kbd>⌘</kbd><kbd>⌥</kbd><kbd>/</kbd>)
+- No ads, no account, no telemetry. System, dark or light theme. Keyboard navigation and reduced motion
 
 </td></tr>
 </table>
 
-<div align="center">
-<img src="docs/media/host-allow.png" width="420" alt="Host screen with a one-time code and an Allow or Deny prompt that warns about scam calls">
-<img src="docs/media/viewer-panel.png" width="420" alt="Viewer with the chat and files drawer open, showing a file delivered and verified by SHA-256">
-</div>
+| | |
+|---|---|
+| <img src="docs/media/host-allow.png" alt="Allow prompt with the request's origin and a scam warning"> | <img src="docs/media/viewer-draw.png" alt="Viewer drawing a circle and an arrow on the host's screen, with the colour palette open"> |
+| **Allow first.** The prompt says what they ask for and where they connect from. | **Draw and point.** Lines and the laser show up on the host's real screen. |
+| <img src="docs/media/host-session.png" alt="Host session card with permission switches, recording notice, pause, time limit and activity log"> | <img src="docs/media/viewer-panel.png" alt="Viewer with chat and a file delivered and verified by SHA-256"> |
+| **Host controls.** Switches, pause, time limit, the recording notice and the activity log. | **Chat and files.** Every received file is checked with SHA-256 before it is kept. |
+| <img src="docs/media/viewer-menu.png" alt="Viewer tools menu with screenshot, connection details and special keys"> | <img src="docs/media/viewer-paused.png" alt="Viewer showing that the host paused their screen"> |
+| **Tools menu.** Screenshots, details and special keys. | **Pause.** The host can hide their screen for a moment. |
 
 ## How it compares
 
-An honest snapshot. ✅ done · 🟡 partial · 🗺️ on the roadmap
+An honest snapshot. ✅ done · 🟡 partial · 🗺️ on the roadmap · ? not checked yet (corrections welcome)
 
 | | Nearhand | RustDesk | AnyDesk / TeamViewer |
 |---|---|---|---|
@@ -127,7 +138,9 @@ An honest snapshot. ✅ done · 🟡 partial · 🗺️ on the roadmap
 | One-time codes | ✅ by default | ✅ option | 🟡 |
 | SHA-256 shown for every received file | ✅ | — | — |
 | Built-in, reproducible latency benchmark | ✅ | ❌ | ❌ |
-| Small codebase in plain JavaScript | ✅ ~2k lines + 0.5k tests | ❌ large Rust + Flutter | ❌ closed |
+| Draw and laser pointer on the remote screen | ✅ | ? | ? |
+| Host is told when the session is recorded | ✅ | ? | ? |
+| Small codebase in plain JavaScript | ✅ ~2.7k lines + 0.6k tests | ❌ large Rust + Flutter | ❌ closed |
 
 ## Quick start
 

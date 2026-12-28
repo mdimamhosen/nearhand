@@ -23,15 +23,16 @@ export function startSignalServer({ host = '127.0.0.1', port = 47800, room }) {
   const push = (role, msg) => { const p = peers.get(role); if (p) p.res.write(`data: ${JSON.stringify(msg)}\n\n`); return !!p; };
   const forget = (role) => { clearTimeout(away.get(role)); away.delete(role); for (const [t, r] of tokens) if (r === role) tokens.delete(t); };
   const drop = (role) => { const p = peers.get(role); forget(role); if (p) { peers.delete(role); p.res.end(); } push(other(role), { sys: 'left', role }); };
+  const addrOf = (req) => String(req.socket.remoteAddress ?? '?').replace(/^::ffff:/, '');
   function attach(role, token, res, req, resumed) {
     clearTimeout(away.get(role)); away.delete(role);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-    peers.set(role, { res, token });
+    peers.set(role, { res, token, from: addrOf(req) });
     tokens.set(token, role);
     push(role, { sys: 'hello', token });
     const ping = setInterval(() => res.write(': ping\n\n'), 10_000);
     if (resumed) push(other(role), { sys: 'back', role });
-    else if (peers.has(other(role))) { push(other(role), { sys: 'joined', role }); push(role, { sys: 'joined', role: other(role) }); }
+    else if (peers.has(other(role))) { push(other(role), { sys: 'joined', role, from: peers.get(role).from }); push(role, { sys: 'joined', role: other(role), from: peers.get(other(role)).from }); }
     req.on('close', () => {
       clearInterval(ping);
       if (peers.get(role)?.res !== res) return;

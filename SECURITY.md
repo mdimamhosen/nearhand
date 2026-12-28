@@ -40,3 +40,8 @@ Nearhand is alpha software. Only the latest commit on `main` gets security fixes
 | File names cleaned, no overwrites, files written as `0600`, SHA-256 checked before a file is kept | `files.mjs` |
 | Context isolation, sandboxed renderer, no Node in the page, strict CSP, custom protocol instead of `file://`, IPC checks the sender | `main.mjs`, `preload.cjs` |
 | Permission requests limited to screen capture and notifications | `main.mjs` |
+| Drawings are strictly checked (shape, point count, range, colour list) before anything is drawn; the overlay window is click-through and cannot take focus | `packages/protocol/annotate.mjs`, `main.mjs` |
+| The host can turn drawing off at any time, and the main process refuses drawings when it is off | `main.mjs` |
+| Recording always tells the host (prompt, banner and activity log) | `renderer/viewer.js`, `renderer/host.js` |
+| Screenshots and recordings get names chosen by the main process, are written as `0600`, and never overwrite a file | `main.mjs` |
+| The Allow prompt shows the address a request comes from | `signal-lan.mjs`, `renderer/host.js` |

@@ -5,6 +5,7 @@
 import { _electron as electron } from 'playwright-core';
 import electronPath from 'electron';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,6 +59,7 @@ async function runOne(source, index) {
 
     // Features: chat both ways, a 6 MB file with SHA-256 check, then an ICE restart (new network path) mid-session.
     await viewer.page.evaluate(() => window.__bench.forceControl());
+    await viewer.page.mouse.move(120, 300); await viewer.page.mouse.move(140, 320, { steps: 3 }); // wake the auto-hiding toolbar
     await viewer.page.click('#v-panel-btn');
     await viewer.page.fill('#v-chat-input', 'hello from the viewer');
     await viewer.page.evaluate(() => document.getElementById('v-chat-form').requestSubmit());
@@ -85,6 +87,29 @@ async function runOne(source, index) {
     await viewer.page.keyboard.type('ab');
     await viewer.page.waitForTimeout(500);
     result.input = checkInput(await host.page.evaluate(() => window.__bench.received()));
+
+    // Newer tools: drawing, pause, asking for control, screenshot, recording (with the host told).
+    await viewer.page.evaluate(() => window.__bench.drawTest());
+    await viewer.page.waitForTimeout(500);
+    const inkSeen = await host.page.evaluate(() => window.__bench.inkSeen());
+    await host.page.evaluate(() => window.__bench.setPaused(true));
+    await viewer.page.waitForTimeout(500);
+    const pausedSeen = await viewer.page.evaluate(() => window.__bench.paused());
+    await host.page.evaluate(() => window.__bench.setPaused(false));
+    await viewer.page.evaluate(() => window.__bench.askControl());
+    await viewer.page.waitForTimeout(500);
+    const asked = await host.page.evaluate(() => window.__bench.asked());
+    const dl = path.join(os.tmpdir(), 'nearhand-bench-downloads-viewer');
+    const size = (name) => { try { return fs.statSync(path.join(dl, name)).size; } catch { return 0; } };
+    const shot = await viewer.page.evaluate(() => window.__bench.screenshot());
+    const rec = await viewer.page.evaluate(() => window.__bench.recordFor(3000));
+    await viewer.page.waitForTimeout(300);
+    const activity = await host.page.evaluate(() => window.__bench.activity());
+    result.tools = {
+      ink: inkSeen >= 2, inkSeen, paused: pausedSeen, asked: asked >= 1,
+      screenshot: { ok: !!shot && size(shot.name) > 1000, bytes: shot ? size(shot.name) : 0 },
+      recording: { ok: !!rec && size(rec.name) > 10_000, bytes: rec ? size(rec.name) : 0, name: rec?.name, hostTold: activity.some((a) => /started recording/.test(a)) && activity.some((a) => /stopped recording/.test(a)) },
+    };
     if (result.host && result.host.encoder === '?') result.host.encoder = host.log.softwareH264 ? 'OpenH264 (software, from log)' : 'hardware (no software encoder in log)';
     return { source, ...result, errors };
   } catch (e) {
@@ -111,6 +136,12 @@ function verdict(r) {
   out.push(`${f.chat ? 'PASS' : 'FAIL'} chat both ways`);
   out.push(`${f.file?.ok ? 'PASS' : 'FAIL'} 6 MB file sent and verified by SHA-256 (${f.file?.mbPerSec} MB/s)`);
   out.push(`${f.iceRestart?.ok ? 'PASS' : 'FAIL'} video survives an ICE restart (${f.iceRestart?.fpsAfter} fps after, ${f.iceRestart?.state})`);
+  const t = r.tools ?? {};
+  out.push(`${t.ink ? 'PASS' : 'FAIL'} drawing and laser pointer reached the host (${t.inkSeen} messages)`);
+  out.push(`${t.paused ? 'PASS' : 'FAIL'} pause shown to the viewer`);
+  out.push(`${t.asked ? 'PASS' : 'FAIL'} request for control reached the host`);
+  out.push(`${t.screenshot?.ok ? 'PASS' : 'FAIL'} screenshot saved (${Math.round((t.screenshot?.bytes ?? 0) / 1024)} KB)`);
+  out.push(`${t.recording?.ok && t.recording?.hostTold ? 'PASS' : 'FAIL'} 3 s recording saved (${Math.round((t.recording?.bytes ?? 0) / 1024)} KB, ${t.recording?.name}) and the host was told: ${t.recording?.hostTold}`);
   out.push(`${r.input.ok ? 'PASS' : 'FAIL'} input arrived: ${r.input.moves} moves, click at ${JSON.stringify(r.input.click)}, keys ${r.input.keys.join(' ')}`);
   return out;
 }

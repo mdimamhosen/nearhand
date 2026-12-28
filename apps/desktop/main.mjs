@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { startSignalServer } from './signal-lan.mjs';
 import { connectSignal } from './signal-client.mjs';
 import { createInjector } from './input.mjs';
-import { createReceiver, createHasher } from './files.mjs';
+import { createReceiver, createHasher, uniquePath } from './files.mjs';
 import { decodeInput } from '../../packages/protocol/index.mjs';
+import { cleanInk } from '../../packages/protocol/annotate.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
@@ -19,6 +20,8 @@ const SIGNAL_TYPES = new Set(['offer', 'answer', 'ice', 'deny', 'bye']);
 const STOP_SHORTCUT = 'CommandOrControl+Shift+Escape';
 const DEFAULT_PORT = 47800;
 const MAX_CLIP = 200_000; // characters; WebRTC messages above ~256 KB are not portable
+const MAX_SHOT = 64 * 1024 ** 2;
+const MAX_REC = 16 * 1024 ** 3;
 const newRoom = () => String(crypto.randomInt(100_000_000, 1_000_000_000));
 
 if (typeof args.profile === 'string' && /^[a-z0-9-]{1,32}$/.test(args.profile)) app.setPath('userData', path.join(os.tmpdir(), `nearhand-${args.profile}`));
@@ -32,6 +35,11 @@ let viewer = null; // { client, clipboard }
 let receiver = null;
 const hasher = createHasher();
 const clip = { timer: 0, last: '' };
+let overlay = null; // transparent window over the shared screen for the viewer's drawings
+const overlayQueue = [];
+const saved = new Map(); // id -> path of a screenshot or recording this app saved
+const recs = new Map(); // id -> { p, fh, size, chain }
+let savedNext = 1;
 
 // ---------- static files over nearhand://app/ (the renderer never gets file:// access) ----------
 const ROUTES = { renderer: path.join(here, 'renderer'), protocol: path.join(root, 'packages', 'protocol') };
@@ -96,8 +104,35 @@ function endControl() {
   globalShortcut.unregister(STOP_SHORTCUT);
 }
 
+// ---------- drawing overlay ----------
+function ensureOverlay() {
+  if (overlay && !overlay.isDestroyed()) return overlay;
+  const b = host.display.bounds;
+  overlay = new BrowserWindow({
+    x: b.x, y: b.y, width: b.width, height: b.height, show: false, frame: false, transparent: true, backgroundColor: '#00000000',
+    focusable: false, skipTaskbar: true, hasShadow: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, enableLargerThanScreen: true,
+    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false },
+  });
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlay.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  overlay.webContents.on('will-navigate', (e) => e.preventDefault());
+  overlay.webContents.on('did-finish-load', () => { while (overlayQueue.length) overlay?.webContents.send('ink', overlayQueue.shift()); });
+  overlay.once('ready-to-show', () => overlay?.showInactive());
+  overlay.on('closed', () => { overlay = null; overlayQueue.length = 0; });
+  overlay.loadURL('nearhand://app/renderer/overlay.html');
+  return overlay;
+}
+function closeOverlay() { if (overlay && !overlay.isDestroyed()) overlay.destroy(); overlay = null; overlayQueue.length = 0; }
+
+async function closeRecordings() {
+  for (const [id, r] of recs) { recs.delete(id); await r.chain.catch(() => {}); await r.fh.close().catch(() => {}); saved.set(id, r.p); }
+}
+
 function endSessionState() {
   endControl();
+  closeOverlay();
   stopClipboardWatch();
   receiver?.abortAll();
   receiver = null;
@@ -105,6 +140,7 @@ function endSessionState() {
 
 async function stopAll() {
   endSessionState();
+  await closeRecordings();
   if (host) { host.client?.close(); await host.server?.close(); host = null; }
   if (viewer) { viewer.client.close(); viewer = null; }
 }
@@ -130,12 +166,36 @@ ipcMain.handle('host:start', own(async (o) => {
   } catch (e) {
     throw new Error(e.code === 'EADDRINUSE' ? `Port ${port} is busy. Is Nearhand already sharing in another window?` : e.message);
   }
-  host = { source, lan, inject: bool(o.inject) && source === 'screen', room, server, display: screen.getPrimaryDisplay(), allowed: false, injector: null, perms: { control: false, clipboard: false, files: false } };
+  host = { source, lan, inject: bool(o.inject) && source === 'screen', room, server, display: screen.getPrimaryDisplay(), allowed: false, injector: null, perms: { control: false, clipboard: false, files: false, draw: true } };
   host.client = await connectSignal({ url: `http://127.0.0.1:${server.port}`, room, role: 'host', ...signalHandlers() });
   return { room, port: server.port, addresses: lan ? lanAddresses() : ['127.0.0.1'], inject: host.inject, screenAccess: screenAccess(), displays: screen.getAllDisplays().length };
 }));
 
 ipcMain.handle('host:pad-rect', own(() => (host ? { content: win.getContentBounds(), display: host.display.bounds } : null)));
+
+// Several screens: the host picks which one is shared. Control and drawings follow the new screen.
+ipcMain.handle('host:displays', own(() => {
+  const primary = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map((d, i) => ({ id: d.id, label: `Screen ${i + 1}${d.id === primary ? ' (main)' : ''} · ${d.size.width}×${d.size.height}`, current: d.id === host?.display.id }));
+}));
+ipcMain.handle('host:display', own((id) => {
+  const d = host && screen.getAllDisplays().find((x) => x.id === Number(id));
+  if (!d) return false;
+  host.display = d;
+  closeOverlay();
+  if (host.injector) { host.injector.close(); host.injector = null; globalShortcut.unregister(STOP_SHORTCUT); if (host.allowed) setPerms(host.perms); }
+  return true;
+}));
+
+// What the viewer draws, shown on top of the real screen (the test pattern draws it itself).
+ipcMain.handle('overlay:ink', own((m) => {
+  if (!host?.allowed || !host.perms.draw || host.source !== 'screen') return false;
+  const ink = cleanInk(m);
+  if (!ink) return false;
+  const o = ensureOverlay();
+  if (o.webContents.isLoading()) { if (overlayQueue.length < 500) overlayQueue.push(ink); } else o.webContents.send('ink', ink);
+  return true;
+}));
 
 /** The host approved a viewer. The code is used up at once, so it cannot be reused by anyone else. */
 ipcMain.handle('session:allow', own((p) => {
@@ -149,7 +209,8 @@ ipcMain.handle('session:allow', own((p) => {
 }));
 
 function setPerms(p) {
-  host.perms = { control: bool(p?.control) && host.inject, clipboard: bool(p?.clipboard), files: bool(p?.files) };
+  host.perms = { control: bool(p?.control) && host.inject, clipboard: bool(p?.clipboard), files: bool(p?.files), draw: p?.draw !== false };
+  if (!host.perms.draw) closeOverlay();
   let reason = '';
   if (host.perms.control && !host.injector) {
     host.injector = createInjector({ helperPath: path.join(root, 'native', 'input', 'build', 'nearhand-input'), bounds: host.display.bounds });
@@ -219,6 +280,44 @@ ipcMain.handle('file:show', own((id) => { const p = receiver?.pathOf(id); if (p)
 ipcMain.handle('hash:start', own(() => hasher.start()));
 ipcMain.handle('hash:update', own((id, bytes) => hasher.update(id, bytes)));
 ipcMain.handle('hash:end', own((id) => hasher.end(id)));
+
+// Screenshots and recordings the viewer saves. Names are chosen here, never by the page.
+const stamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.${z(d.getSeconds())}`; };
+async function saveDir() { const dir = downloadsDir(); await fs.promises.mkdir(dir, { recursive: true }); return dir; }
+ipcMain.handle('shot:save', own(async (bytes) => {
+  if (!viewer) throw new Error('Not viewing a screen.');
+  if (!(bytes instanceof Uint8Array) || bytes.length < 8 || bytes.length > MAX_SHOT || bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) throw new Error('That is not a PNG image.');
+  const p = uniquePath(await saveDir(), `Nearhand screenshot ${stamp()}.png`);
+  await fs.promises.writeFile(p, bytes, { mode: 0o600, flag: 'wx' });
+  const id = savedNext++;
+  saved.set(id, p);
+  return { id, name: path.basename(p), size: bytes.length };
+}));
+ipcMain.handle('rec:start', own(async (ext) => {
+  if (!viewer) throw new Error('Not viewing a screen.');
+  const p = uniquePath(await saveDir(), `Nearhand recording ${stamp()}.${ext === 'mp4' ? 'mp4' : 'webm'}`);
+  const fh = await fs.promises.open(p, 'wx', 0o600);
+  const id = savedNext++;
+  recs.set(id, { p, fh, size: 0, chain: Promise.resolve() });
+  return id;
+}));
+ipcMain.handle('rec:chunk', own((id, bytes) => {
+  const r = recs.get(id);
+  if (!r || !(bytes instanceof Uint8Array) || r.size + bytes.length > MAX_REC) return false;
+  r.size += bytes.length;
+  r.chain = r.chain.then(() => r.fh.write(bytes));
+  return true;
+}));
+ipcMain.handle('rec:end', own(async (id) => {
+  const r = recs.get(id);
+  if (!r) return null;
+  recs.delete(id);
+  await r.chain;
+  await r.fh.close();
+  saved.set(id, r.p);
+  return { id, name: path.basename(r.p), size: r.size };
+}));
+ipcMain.handle('saved:show', own((id) => { const p = saved.get(Number(id)); if (p) shell.showItemInFolder(p); return !!p; }));
 
 ipcMain.handle('window:fullscreen', own(() => { if (win) win.setFullScreen(!win.isFullScreen()); return win?.isFullScreen() ?? false; }));
 
